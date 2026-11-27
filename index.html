@@ -418,4 +418,39 @@ applyTheme();
 render();
 </script>
 <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js')}</script>
+<script>
+/* ---- Synchronisation Supabase (table qpt_store) ---- */
+(function(){
+const SB0={url:"https://rsidypgwilkedxaxnqln.supabase.co",key:"sb_publishable_dfIcBx_jNPGw5eZqWsgfbA_CxnGoHA7"},CK="qpt_sb",MK="qpt_sb_mod",SK="qpt_sb_ts",oset=Storage.prototype.setItem;
+let C={};try{C=JSON.parse(localStorage.getItem(CK))||{}}catch(e){}
+let busy=false,tmr=null,quiet=false,msg="";
+const U=()=>(C.url||SB0.url||"").replace(/\/+$/,""),KY=()=>C.key||SB0.key||"",T=x=>Date.parse(x)||0;
+const sv=()=>{try{oset.call(localStorage,CK,JSON.stringify(C))}catch(e){}};
+Storage.prototype.setItem=function(k,v){oset.call(this,k,v);if(this===localStorage&&k===K&&!quiet){oset.call(localStorage,MK,new Date().toISOString());if(C.rt){clearTimeout(tmr);tmr=setTimeout(()=>sync("auto"),3000)}}};
+function st(t,bad){msg=t;const e=document.getElementById("sbmsg");if(e){e.textContent=t;e.style.color=bad?"var(--ko)":"var(--ok)"}const s=document.getElementById("sbst");if(s)s.textContent=C.rt&&t?(bad?"⚠ ":"☁ ")+t:""}
+const hd=t=>{const h={apikey:KY(),"Content-Type":"application/json"};if(t)h.Authorization="Bearer "+t;else if(!/^sb_/.test(KY()))h.Authorization="Bearer "+KY();return h};
+async function auth(body,gt){const r=await fetch(U()+"/auth/v1/token?grant_type="+gt,{method:"POST",headers:hd(),body:JSON.stringify(body)}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error_description||j.msg||j.message||"Connexion refusée");C.at=j.access_token;C.rt=j.refresh_token;C.exp=Date.now()+(j.expires_in||3600)*1000;C.uid=j.user.id;C.email=j.user.email||C.email;sv()}
+async function tok(){if(!C.rt)throw new Error("Non connecté");if(!C.at||Date.now()>C.exp-60000)await auth({refresh_token:C.rt},"refresh_token");return C.at}
+async function rest(path,method,body,extra){const t=await tok(),r=await fetch(U()+"/rest/v1/"+path,{method,headers:Object.assign(hd(t),extra||{}),body:body?JSON.stringify(body):undefined});if(!r.ok){let m="";try{m=(await r.json()).message}catch(e){}throw new Error(m||"Erreur "+r.status)}const x=await r.text();return x?JSON.parse(x):null}
+async function push(){const ts=new Date().toISOString();await rest("qpt_store?on_conflict=user_id","POST",{user_id:C.uid,data:D,updated_at:ts},{Prefer:"resolution=merge-duplicates,return=minimal"});oset.call(localStorage,SK,ts);st("Synchronisé à "+new Date().toLocaleTimeString("fr-FR"))}
+async function sync(mode){if(busy||!C.rt)return;busy=true;st("Synchronisation…");
+ try{const a=await rest("qpt_store?select=data,updated_at&user_id=eq."+C.uid,"GET"),r=a&&a[0],m=T(localStorage.getItem(MK)),s=T(localStorage.getItem(SK)),has=!!(D.ventes.length||D.produits.length||D.clients.length);
+  if(!r){await push();return}
+  if(T(r.updated_at)>s){
+   if(mode=="auto"){st("Version plus récente sur le serveur : Paramètres → Synchroniser maintenant",1);return}
+   if((m>s||(!s&&has))&&!confirm("Cet appareil contient des données qui ne sont pas sur le serveur.\n\nOK = récupérer la version du serveur (les données de cet appareil seront remplacées)\nAnnuler = envoyer cet appareil vers le serveur (la version du serveur sera remplacée)")){await push();return}
+   quiet=true;oset.call(localStorage,K,JSON.stringify(r.data));oset.call(localStorage,SK,r.updated_at);oset.call(localStorage,MK,r.updated_at);location.reload();return}
+  if(m>s)await push();else st("À jour ("+new Date(s).toLocaleTimeString("fr-FR")+")")
+ }catch(e){st("Erreur : "+e.message,1)}finally{busy=false}}
+window.sbSync=()=>sync("manual");
+window.sbOut=()=>{C.at=C.rt=C.uid="";sv();render();st("")};
+window.sbLogin=async function(){const g=i=>(document.getElementById(i)||{}).value||"";C.url=g("sb_url").trim();C.key=g("sb_key").trim();C.email=g("sb_em").trim();const pw=g("sb_pw");
+ if(!/^https:\/\/.+/.test(C.url)||!C.key||!C.email||!pw){st("Renseignez l’URL, la clé, l’email et le mot de passe",1);return}
+ st("Connexion…");try{await auth({email:C.email,password:pw},"password");sv();render();await sync("manual")}catch(e){st("Erreur : "+e.message,1)}};
+const card=()=>`<h2 style="margin-top:22px;font-size:20px">Synchronisation Supabase</h2><div class="card"><p style="margin-top:0">Vos données sont envoyées automatiquement vers Supabase après chaque modification et retrouvées sur tout appareil connecté au même compte. Le mot de passe n’est pas conservé.</p><div class="g"><label>URL du projet<input id="sb_url" value="${esc(U())}" placeholder="https://xxxx.supabase.co"></label><label>Clé publishable (sb_publishable_…)<input id="sb_key" value="${esc(KY())}"></label><label>Email du compte<input id="sb_em" type="email" value="${esc(C.email||"")}"></label><label>Mot de passe<input id="sb_pw" type="password" autocomplete="current-password"></label></div><div id="sbmsg" style="margin-top:8px;min-height:22px">${esc(msg||(C.rt?"Connecté : "+(C.email||""):""))}</div><div class="r" style="justify-content:flex-start;flex-wrap:wrap"><button class="b" onclick="sbLogin()">Se connecter et synchroniser</button>${C.rt?`<button class="b s" onclick="sbSync()">Synchroniser maintenant</button><button class="b x" onclick="sbOut()">Déconnecter</button>`:""}</div></div>`;
+const _p=P.params;P.params=function(){return _p()+card()};
+const h=document.querySelector("#side h1");if(h){const d=document.createElement("div");d.id="sbst";d.style.cssText="padding:2px 10px 8px;font-size:11.5px;color:var(--sidetx)";h.after(d)}
+if(C.rt)setTimeout(()=>sync("boot"),600);
+})();
+</script>
 </body></html>
